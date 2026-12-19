@@ -3,7 +3,7 @@
 Week 3 of my Martech build series: a mini Segment/Mixpanel, built to understand
 why event data is messy and what a tracking plan actually prevents.
 
-**Status:** in progress. Tracking plan v1, SDK, collector and dashboard done; deploy next.
+**Status:** in progress. All four pieces built and tested locally end to end. Deploying: see [DEPLOY.md](DEPLOY.md).
 
 ## Pieces
 
@@ -12,7 +12,8 @@ why event data is messy and what a tracking plan actually prevents.
 | `tracking_plan.yaml` | Source of truth: event names, required properties, types |
 | `sdk/` | Vanilla JS tracker: `track`, `identify`, `page`, UTM capture, batching, retry, beacon |
 | `collector/` | FastAPI + SQLite: validates every event against the plan; rejects, never drops |
-| `integrations/` | Small Python client for the Streamlit A/B calculator |
+| `integrations/` | Python client for the Streamlit A/B calculator (stdlib only) |
+| `links.yaml` | Allowlist for tracked redirects (`/v1/r/<key>`), for links that can't run code |
 | `dashboard/` | Streamlit: volume, funnel, traffic by post, rejected events |
 | `demo/` | Page that fires sample events, including deliberately bad ones |
 
@@ -77,8 +78,8 @@ The dashboard shows a "sample data" warning whenever it sees those events.
 ## Running the tests
 
 ```bash
-cd sdk && npm install && npm test        # SDK: 35 tests
-.venv/Scripts/python -m pytest              # collector 48 + dashboard 12 tests
+cd sdk && npm install && npm test        # SDK: 42 tests
+.venv/Scripts/python -m pytest              # collector, dashboard and Python client: 82 tests
 ```
 
 ## Demo

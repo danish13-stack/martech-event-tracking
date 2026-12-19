@@ -2,11 +2,19 @@
 
     streamlit run dashboard/app.py                       # reads events.db
     EVENTS_DB=sample_events.db streamlit run dashboard/app.py
+
+Deployed (Streamlit Cloud), it reads the collector's export instead. Settings come
+from Streamlit secrets or environment variables:
+    EXPORT_URL        https://<host>/api/v1/export.db
+    EXPORT_TOKEN      the collector's EXPORT_TOKEN
+    DASHBOARD_PUBLIC  "true" hides raw payloads, ids and file names: aggregates only
 """
 from __future__ import annotations
 
 import os
 import sys
+import tempfile
+import urllib.request
 from datetime import timedelta
 from pathlib import Path
 
@@ -20,10 +28,23 @@ sys.path.insert(0, str(ROOT))  # so `streamlit run dashboard/app.py` can import 
 from collector.plan import load_plan  # noqa: E402
 from dashboard import metrics as m  # noqa: E402
 
-DB_PATH = Path(os.environ.get("EVENTS_DB", ROOT / "events.db"))
-PLAN_PATH = Path(os.environ.get("TRACKING_PLAN", ROOT / "tracking_plan.yaml"))
-
 st.set_page_config(page_title="Event tracking dashboard", layout="wide")
+
+
+def setting(name: str, default=None):
+    """Streamlit secrets first (Streamlit Cloud), then environment variables."""
+    try:
+        if name in st.secrets:
+            return st.secrets[name]
+    except Exception:  # no secrets file
+        pass
+    return os.environ.get(name, default)
+
+
+DB_PATH = Path(setting("EVENTS_DB", ROOT / "events.db"))
+PLAN_PATH = Path(setting("TRACKING_PLAN", ROOT / "tracking_plan.yaml"))
+EXPORT_URL = setting("EXPORT_URL")
+PUBLIC = str(setting("DASHBOARD_PUBLIC", "false")).lower() == "true"
 
 # Categorical slots in fixed order, from a palette validated for colour-blind
 # separation and contrast in each mode (dark steps checked against Streamlit's dark
@@ -45,6 +66,21 @@ def load(db_path: str, mtime: float):
     return m.load(db_path)
 
 
+@st.cache_data(ttl=300, show_spinner="Fetching the latest events…")
+def load_remote(url: str, token: str):
+    """Download the collector's snapshot (at most every 5 minutes) and read it."""
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}",
+                                               "User-Agent": "pm-tracker-dashboard"})
+    with urllib.request.urlopen(req, timeout=30) as res, \
+            tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
+        f.write(res.read())
+        path = f.name
+    try:
+        return m.load(path)
+    finally:
+        os.unlink(path)
+
+
 def pct(x, digits=0):
     return "–" if x is None or pd.isna(x) else f"{x:.{digits}%}"
 
@@ -64,15 +100,25 @@ st.title("Event tracking")
 st.caption("Week 3 of the Martech build series: every event checked against the tracking plan, "
            "nothing silently dropped.")
 
-if not DB_PATH.exists():
+plan_events = list(load_plan(PLAN_PATH).events)
+colour_scale = alt.Scale(domain=plan_events, range=SLOTS[: len(plan_events)])
+
+if EXPORT_URL:
+    try:
+        events_all, rejected_all = load_remote(EXPORT_URL, setting("EXPORT_TOKEN", ""))
+    except Exception as e:  # noqa: BLE001
+        st.error("Couldn't fetch the latest events from the collector. Try again in a minute."
+                 + ("" if PUBLIC else f"  \n`{type(e).__name__}: {e}`"))
+        st.stop()
+    source_label = "collector export (refreshes every 5 min)"
+elif DB_PATH.exists():
+    events_all, rejected_all = load(str(DB_PATH), DB_PATH.stat().st_mtime)
+    source_label = f"`{DB_PATH.name}`"
+else:
     st.info(f"No database at `{DB_PATH}` yet. Start the collector and send some events, or create "
             "sample data with `python -m dashboard.seed_sample_data` and run with "
             "`EVENTS_DB=sample_events.db`.")
     st.stop()
-
-plan_events = list(load_plan(PLAN_PATH).events)
-colour_scale = alt.Scale(domain=plan_events, range=SLOTS[: len(plan_events)])
-events_all, rejected_all = load(str(DB_PATH), DB_PATH.stat().st_mtime)
 
 if m.has_sample_data(events_all, rejected_all):
     st.warning("**Sample data.** This database contains events made by the seed script, not real "
@@ -95,7 +141,7 @@ with st.sidebar:
     hide_local = st.checkbox("Hide local test traffic", value=True,
                              help="Drops events from pages on localhost / 127.0.0.1 (the demo page, dev runs).")
     st.divider()
-    st.caption(f"Database: `{DB_PATH.name}`  \nPlan: `{PLAN_PATH.name}` ({len(plan_events)} events)")
+    st.caption(f"Data: {source_label}  \nPlan: `{PLAN_PATH.name}` ({len(plan_events)} events)")
     if st.button("Refresh now"):
         st.cache_data.clear()
         st.rerun()
@@ -128,7 +174,9 @@ else:
     bucket_title = "Hour (UTC)" if freq == "h" else "Day (UTC)"
     # 2px surface-coloured stroke = the gap between stacked segments
     chart = alt.Chart(vol).mark_bar(stroke=THEME["surface"], strokeWidth=2).encode(
-        x=alt.X("bucket:T", title=bucket_title, timeUnit="yearmonthdatehours" if freq == "h" else "yearmonthdate"),
+        x=alt.X("bucket:T", title=bucket_title, timeUnit="yearmonthdatehours" if freq == "h" else "yearmonthdate",
+                axis=alt.Axis(tickCount="hour" if freq == "h" else "day",
+                              format="%d %b %H:%M" if freq == "h" else "%d %b", labelOverlap=True)),
         y=alt.Y("sum(count):Q", title="Events"),
         color=alt.Color("event:N", scale=colour_scale, title=None, sort=plan_events),
         order=alt.Order("event_order:Q"),
@@ -161,8 +209,8 @@ bars = alt.Chart(f).mark_bar(color=PRIMARY, cornerRadiusEnd=4, height=28).encode
 )
 text = bars.mark_text(align="left", dx=6, fontSize=13, color=THEME["text"]).encode(text="label:N")
 st.altair_chart(base((bars + text).properties(height=170)), use_container_width=True)
-if len(f) > 1 and f["people"].iloc[0]:
-    worst = f.iloc[1:].sort_values("pct_of_previous").iloc[0]
+worst = f.iloc[1:].sort_values("pct_of_previous").iloc[0] if len(f) > 1 else None
+if worst is not None and f["people"].iloc[0] and worst["pct_of_previous"] < 1:
     st.caption(f"Biggest drop: into **{worst['step']}**, where {pct(worst['pct_of_previous'])} of the "
                "previous step continue.")
 
@@ -183,7 +231,7 @@ else:
                  alt.Tooltip("notebook_sessions:Q", title="Clicked a notebook"),
                  alt.Tooltip("notebook_rate:Q", title="Notebook rate", format=".0%")],
     )
-    st.altair_chart(base(chart.properties(height=36 * len(top))), use_container_width=True)
+    st.altair_chart(base(chart.properties(height=max(90, 36 * len(top)))), use_container_width=True)
     st.dataframe(
         t.assign(notebook_rate=t["notebook_rate"] * 100).rename(columns={"source": "Source", "sessions": "Sessions", "people": "People",
                           "calculator_sessions": "Calculator", "notebook_sessions": "Notebook",
@@ -215,7 +263,7 @@ else:
         reasons.rename(columns={"reason_code": "Reason", "event": "Event", "count": "Count", "example": "Example"}),
         hide_index=True, use_container_width=True,
     )
-if not rejected.empty:
+if not rejected.empty and not PUBLIC:  # raw payloads carry visitor ids and user agents
     with st.expander(f"Latest rejected and duplicate events ({len(rejected):,})"):
         latest = rejected.sort_values("received_at", ascending=False).head(200)
         st.dataframe(

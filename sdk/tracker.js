@@ -595,10 +595,13 @@
         return api;
       },
 
+      // options.transport = 'beacon': send right now via sendBeacon. Use it for clicks
+      // on links that leave the page: waiting for page exit loses some of those.
       track: function (event, properties, options) {
         stalled = false;
         var evt = buildEvent('track', event, properties, options);
         enqueue(evt);
+        if (options && options.transport === 'beacon') flushBeacon();
         return evt.event_id;
       },
 

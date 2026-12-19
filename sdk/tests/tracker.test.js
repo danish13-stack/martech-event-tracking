@@ -356,6 +356,14 @@ describe('sendBeacon on page unload', () => {
     expect(fetch.batches()[0]).toHaveLength(1);
   });
 
+  it("transport: 'beacon' sends at once, while the page is still alive", () => {
+    const sendBeacon = vi.fn(() => true);
+    const t = make({ fetch: scriptedFetch({ status: 200 }), sendBeacon }, { flushAt: 100 });
+    t.track('Project Card Clicked', { project_id: 'ab_calculator', position: 1 }, { transport: 'beacon' });
+    expect(sendBeacon).toHaveBeenCalledTimes(1);
+    expect(t.queue()).toHaveLength(0);
+  });
+
   it('splits a large queue into several beacons', () => {
     const onSend = vi.fn();
     const sendBeacon = vi.fn(() => true);
