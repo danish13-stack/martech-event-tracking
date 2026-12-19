@@ -9,6 +9,8 @@ node_modules/
 
 # Local event store (real visitor data stays out of git)
 *.db
+*.db-shm
+*.db-wal
 *.sqlite3
 
 # Personal post drafts (kept local, same as earlier weeks)
