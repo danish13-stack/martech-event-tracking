@@ -340,6 +340,22 @@ describe('sendBeacon on page unload', () => {
     expect(t.queue()).toHaveLength(1);
   });
 
+  it('keeps beaconed events queued when the collector has just been failing', async () => {
+    const sendBeacon = vi.fn(() => true);
+    const t = make({ fetch: scriptedFetch({ status: 503 }), sendBeacon }, { flushAt: 1, flushIntervalMs: 60000 });
+    t.track('Contact Clicked', { channel: 'email', location: 'a' });
+    await vi.advanceTimersByTimeAsync(0); // first send fails: collector looks down
+    window.dispatchEvent(new Event('pagehide'));
+
+    expect(sendBeacon).toHaveBeenCalledTimes(1); // still worth a try...
+    expect(t.queue()).toHaveLength(1); // ...but kept, so the next page load resends it
+
+    const fetch = scriptedFetch({ status: 200 });
+    make({ fetch }); // next page load
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetch.batches()[0]).toHaveLength(1);
+  });
+
   it('splits a large queue into several beacons', () => {
     const onSend = vi.fn();
     const sendBeacon = vi.fn(() => true);

@@ -460,6 +460,11 @@
         flush();
         return;
       }
+      // A beacon is fire-and-forget: "true" means the browser queued it, not that
+      // it arrived. If the collector has just been failing, the beacon will most
+      // likely fail too, so send it but KEEP the events; the next page load
+      // resends them and the collector drops whichever copy arrives second.
+      var keep = attempts > 0 || stalled;
       while (pending.length) {
         var size = Math.min(cfg.maxBatchSize, pending.length);
         var chunk, payload, body;
@@ -477,10 +482,12 @@
           accepted = false;
         }
         if (!accepted) break; // browser refused it: keep the rest queued for the next page load
-        var ids = idsOf(chunk);
-        removeFromQueue(ids);
-        remember(ids);
-        emit('onSend', payload, 'beacon');
+        if (!keep) {
+          var ids = idsOf(chunk);
+          removeFromQueue(ids);
+          remember(ids);
+        }
+        emit('onSend', payload, keep ? 'beacon (kept for resend)' : 'beacon');
         pending = pending.slice(chunk.length);
       }
     }
