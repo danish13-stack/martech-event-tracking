@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>pm-tracker demo</title>
+  <style>
+    :root { --ink: #1b2430; --muted: #5d6b7a; --line: #dde3ea; --bg: #f6f8fa; --navy: #1f3a5f; --good: #1e7a4d; --bad: #b3261e; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+    header { background: var(--navy); color: #fff; padding: 20px 28px; }
+    header h1 { margin: 0; font-size: 20px; }
+    header p { margin: 4px 0 0; opacity: .8; }
+    main { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 20px; padding: 20px 28px; }
+    @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+    section { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+    h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+    button { display: block; width: 100%; text-align: left; margin: 6px 0; padding: 9px 12px; border-radius: 7px; border: 1px solid var(--line); background: #fff; font: inherit; cursor: pointer; }
+    button:hover { border-color: var(--navy); }
+    button small { display: block; color: var(--muted); font-size: 12px; }
+    .bad button { border-left: 4px solid var(--bad); }
+    .good button { border-left: 4px solid var(--good); }
+    .row { display: flex; gap: 8px; }
+    .row button { text-align: center; }
+    label { font-size: 13px; color: var(--muted); }
+    input[type=text] { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; font: 13px ui-monospace, Consolas, monospace; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+    dt { color: var(--muted); }
+    dd { margin: 0; font-family: ui-monospace, Consolas, monospace; word-break: break-all; }
+    #log { font: 12px/1.45 ui-monospace, Consolas, monospace; max-height: 70vh; overflow: auto; }
+    .entry { border-bottom: 1px solid var(--line); padding: 8px 0; }
+    .entry .tag { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 11px; color: #fff; background: var(--navy); margin-right: 6px; }
+    .entry.err .tag { background: var(--bad); }
+    .entry.ok .tag { background: var(--good); }
+    .entry pre { margin: 6px 0 0; white-space: pre-wrap; color: #33414f; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>pm-tracker demo</h1>
+  <p>Fires sample events at the collector, including deliberately bad ones. Every event should end up in <code>events</code> or <code>rejected_events</code>. Nothing should vanish.</p>
+</header>
+
+<main>
+  <div>
+    <section>
+      <h2>Setup</h2>
+      <label for="endpoint">Collector endpoint</label>
+      <input type="text" id="endpoint" value="http://localhost:8000/v1/batch">
+      <div class="row">
+        <button id="land">Land from a LinkedIn post</button>
+        <button id="clear-utm">Clear UTMs</button>
+      </div>
+    </section>
+
+    <section class="good">
+      <h2>Valid events (in the tracking plan)</h2>
+      <button data-fire="page">Page Viewed<small>page({ page_type: 'home' })</small></button>
+      <button data-fire="card">Project Card Clicked<small>project_id: ab_calculator, week 1, position 2</small></button>
+      <button data-fire="calc">Calculator Opened<small>entry_point: portfolio_card</small></button>
+      <button data-fire="size">Sample Size Calculated<small>Waze nudge preset: 30% baseline, 10% relative MDE</small></button>
+      <button data-fire="result">Test Result Analyzed<small>verdict: inconclusive</small></button>
+      <button data-fire="notebook">Notebook Clicked<small>rfm_segmentation → github</small></button>
+      <button data-fire="contact">Contact Clicked<small>channel: linkedin</small></button>
+      <button data-fire="subscribe">Newsletter Subscribed + identify()<small>links this anonymous_id to a user_id</small></button>
+    </section>
+
+    <section class="bad">
+      <h2>Bad events (should be rejected, with a reason)</h2>
+      <button data-fire="unknown">"Sign Up"<small>unknown event: not in the plan (the classic three-names problem)</small></button>
+      <button data-fire="missing">Notebook Clicked, no destination<small>missing required property</small></button>
+      <button data-fire="wrongtype">Sample Size Calculated, size as "1,200"<small>wrong type: string instead of integer</small></button>
+      <button data-fire="double">Double click on Contact<small>same event_id twice: the SDK keeps one</small></button>
+    </section>
+
+    <section>
+      <h2>Delivery</h2>
+      <div class="row">
+        <button id="flush">Flush now</button>
+        <button id="beacon">Simulate tab close</button>
+        <button id="reset">reset()</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>State</h2>
+      <dl>
+        <dt>anonymous_id</dt><dd id="s-anon"></dd>
+        <dt>user_id</dt><dd id="s-user"></dd>
+        <dt>session_id</dt><dd id="s-session"></dd>
+        <dt>queued</dt><dd id="s-queue"></dd>
+      </dl>
+    </section>
+  </div>
+
+  <section>
+    <h2>What went over the wire</h2>
+    <div id="log"><div class="entry">Nothing sent yet. Events go out in batches of 10, or every 5 seconds.</div></div>
+  </section>
+</main>
+
+<script src="../sdk/tracker.js"></script>
+<script>
+  (function () {
+    var t = window.pmTracker;
+    var $ = function (id) { return document.getElementById(id); };
+    var logEl = $('log');
+    var first = true;
+
+    function log(kind, title, data) {
+      if (first) { logEl.innerHTML = ''; first = false; }
+      var div = document.createElement('div');
+      div.className = 'entry ' + kind;
+      var tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = kind === 'err' ? 'error' : kind === 'ok' ? 'response' : 'sent';
+      div.appendChild(tag);
+      div.appendChild(document.createTextNode(title));
+      if (data !== undefined) {
+        var pre = document.createElement('pre');
+        pre.textContent = JSON.stringify(data, null, 2);
+        div.appendChild(pre);
+      }
+      logEl.insertBefore(div, logEl.firstChild);
+    }
+
+    function summarise(e) {
+      return {
+        event_id: e.event_id.slice(0, 8) + '…',
+        type: e.type,
+        event: e.event,
+        properties: e.properties,
+        campaign: e.context.campaign,
+        referrer: e.context.referrer
+      };
+    }
+
+    t.init({
+      endpoint: $('endpoint').value,
+      debug: true,
+      onSend: function (payload, transport) {
+        log('', payload.batch.length + ' event(s) via ' + transport, payload.batch.map(summarise));
+      },
+      onResponse: function (status, body) { log('ok', 'HTTP ' + status, body); },
+      onError: function (code, detail) { log('err', code, detail); }
+    });
+    $('endpoint').addEventListener('change', function () { t.init({ endpoint: this.value }); });
+
+    var fire = {
+      page: function () { t.page({ page_type: 'home' }); },
+      card: function () { t.track('Project Card Clicked', { project_id: 'ab_calculator', week: 1, position: 2 }); },
+      calc: function () { t.track('Calculator Opened', { entry_point: 'portfolio_card' }); },
+      size: function () {
+        t.track('Sample Size Calculated', {
+          baseline_rate: 0.30, mde: 0.10, mde_type: 'relative', alpha: 0.05, power: 0.8,
+          sample_size_per_arm: 3763, used_example: true
+        });
+      },
+      result: function () {
+        t.track('Test Result Analyzed', { verdict: 'inconclusive', srm_detected: false, p_value: 0.21, total_n: 7600, used_example: true });
+      },
+      notebook: function () {
+        t.track('Notebook Clicked', { project_id: 'rfm_segmentation', destination: 'github', location: 'portfolio' });
+      },
+      contact: function () { t.track('Contact Clicked', { channel: 'linkedin', location: 'demo' }); },
+      subscribe: function () {
+        t.track('Newsletter Subscribed', { source: 'portfolio' });
+        // In real use this is a hash of the email, never the email itself.
+        t.identify('u_demo_' + Math.random().toString(36).slice(2, 8), { subscribed: true });
+      },
+      unknown: function () { t.track('Sign Up', { method: 'email' }); },
+      missing: function () { t.track('Notebook Clicked', { project_id: 'rfm_segmentation', location: 'portfolio' }); },
+      wrongtype: function () {
+        t.track('Sample Size Calculated', {
+          baseline_rate: 0.30, mde: 0.10, mde_type: 'relative', alpha: 0.05, power: 0.8,
+          sample_size_per_arm: '1,200', used_example: false
+        });
+      },
+      double: function () {
+        var id = 'dbl-' + Date.now();
+        t.track('Contact Clicked', { channel: 'email', location: 'demo' }, { event_id: id });
+        t.track('Contact Clicked', { channel: 'email', location: 'demo' }, { event_id: id });
+      }
+    };
+
+    document.querySelectorAll('[data-fire]').forEach(function (btn) {
+      btn.addEventListener('click', function () { fire[btn.getAttribute('data-fire')](); refresh(); });
+    });
+
+    $('land').addEventListener('click', function () {
+      var q = '?utm_source=linkedin&utm_medium=social&utm_campaign=martech_series&utm_content=week3_event_sdk';
+      history.replaceState(null, '', location.pathname + q);
+      t.page({ page_type: 'home' });
+      refresh();
+    });
+    $('clear-utm').addEventListener('click', function () { history.replaceState(null, '', location.pathname); });
+    $('flush').addEventListener('click', function () { t.flush(); });
+    $('beacon').addEventListener('click', function () { window.dispatchEvent(new Event('pagehide')); refresh(); });
+    $('reset').addEventListener('click', function () { t.reset(); refresh(); });
+
+    function refresh() {
+      $('s-anon').textContent = t.anonymousId();
+      $('s-user').textContent = t.userId() || '(anonymous)';
+      $('s-session').textContent = t.sessionId() || '(starts on first event)';
+      $('s-queue').textContent = t.queue().length;
+    }
+    setInterval(refresh, 500);
+    refresh();
+  })();
+</script>
+</body>
+</html>
