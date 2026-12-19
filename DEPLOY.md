@@ -9,7 +9,7 @@ Four pieces, all free:
 | A/B calculator (with the Python client) | Streamlit Community Cloud (already live) | `ab-test-calculator`, branch `add-event-tracking` |
 | Dashboard (public) | Streamlit Community Cloud | `martech-event-tracking` |
 
-Replace `USERNAME` with your PythonAnywhere username everywhere below.
+Your PythonAnywhere username is `danishkhan130`.
 
 How the pieces talk:
 
@@ -81,25 +81,20 @@ application = DispatcherMiddleware(utm_app, {"/api": collector})
 
 Click **Reload** on the Web tab, then check:
 
-- `https://USERNAME.pythonanywhere.com/api/health` → `{"status":"ok","plan_version":1,"events_in_plan":8}`
-- `https://USERNAME.pythonanywhere.com/` → still sends you to your GitHub profile (UTM builder untouched)
-- `https://USERNAME.pythonanywhere.com/api/v1/export.db` → `401` (no token: good)
+- `https://danishkhan130.pythonanywhere.com/api/health` → `{"status":"ok","plan_version":1,"events_in_plan":8}`
+- `https://danishkhan130.pythonanywhere.com/` → still sends you to your GitHub profile (UTM builder untouched)
+- `https://danishkhan130.pythonanywhere.com/api/v1/export.db` → `401` (no token: good)
 
 If something's wrong, the **error log** link on the Web tab shows why. A broken
 `tracking_plan.yaml` or `links.yaml` stops the app on purpose, with the reason in that log.
 
 ## 3. Portfolio on GitHub Pages
 
-In `E:\Danish\portfolio\index.html`, fix the two TODOs:
-
-- `https://www.linkedin.com/in/REPLACE_ME` → your LinkedIn URL
-- `https://USERNAME.pythonanywhere.com/api/v1/batch` → your username
-
-(Optional: the KKBox card has a TODO for its link.) Then:
+The LinkedIn URL and collector endpoint are already filled in (the KKBox card still says
+"Write-up coming"). Then:
 
 ```
 cd E:\Danish\portfolio
-git add -A && git commit -m "Set LinkedIn URL and collector endpoint"
 git remote add origin https://github.com/danish13-stack/danish13-stack.github.io.git
 git push -u origin main
 ```
@@ -121,7 +116,7 @@ git switch main && git merge add-event-tracking && git push
 Then on share.streamlit.io → the calculator app → **Settings → Secrets**, paste:
 
 ```toml
-TRACKING_ENDPOINT = "https://USERNAME.pythonanywhere.com/api/v1/batch"
+TRACKING_ENDPOINT = "https://danishkhan130.pythonanywhere.com/api/v1/batch"
 ```
 
 Without that secret the calculator sends nothing, which is also how local runs stay out of the data.
@@ -132,7 +127,7 @@ share.streamlit.io → **Create app** → repo `danish13-stack/martech-event-tra
 `main`, main file **`dashboard/app.py`**. Under **Advanced settings → Secrets**:
 
 ```toml
-EXPORT_URL = "https://USERNAME.pythonanywhere.com/api/v1/export.db"
+EXPORT_URL = "https://danishkhan130.pythonanywhere.com/api/v1/export.db"
 EXPORT_TOKEN = "the token from step 2b"
 DASHBOARD_PUBLIC = "true"
 ```
@@ -168,7 +163,7 @@ arrive, so attribution is the same.
 - **PythonAnywhere free apps switch off after a month.** Web tab → "Run until 1 month from
   today". Events sent while it's off are kept in visitors' browsers and retried, but only
   until they leave the page.
-- **Back up the data** now and then: `curl -H "Authorization: Bearer $(cat ~/.pmt_export_token)" https://USERNAME.pythonanywhere.com/api/v1/export.db -o events-backup.db`
+- **Back up the data** now and then: `curl -H "Authorization: Bearer $(cat ~/.pmt_export_token)" https://danishkhan130.pythonanywhere.com/api/v1/export.db -o events-backup.db`
 - **Updating the collector:** `cd ~/martech-event-tracking && git pull`, then Reload.
 - **Changing the SDK:** copy `sdk/tracker.js` into the portfolio under a **new file name**
   (`tracker-0.2.1.js`) and update the `<script>` tag, or browsers keep the cached old one.
