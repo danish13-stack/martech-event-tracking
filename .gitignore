@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+node_modules/
+.streamlit/secrets.toml
+.claude/
+
+# Local event store (real visitor data stays out of git)
+*.db
+*.sqlite3
+
+# Personal post drafts (kept local, same as earlier weeks)
+post_notes.md
+post_draft.md
