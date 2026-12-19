@@ -1,5 +1,5 @@
 /*!
- * pm-tracker v0.1.0
+ * pm-tracker v0.2.0
  * A tiny event tracking SDK, built for Week 3 of my Martech build series.
  * No dependencies. Public API: init, track, page, identify, reset, flush.
  *
@@ -22,12 +22,15 @@
 })(typeof window !== 'undefined' ? window : this, function (root) {
   'use strict';
 
-  var VERSION = '0.1.0';
+  var VERSION = '0.2.0';
   var LIB_NAME = 'pm-tracker';
   var UTM_KEYS = ['source', 'medium', 'campaign', 'content', 'term'];
   var SESSION_TIMEOUT_MS = 30 * 60 * 1000;
   var RECENT_IDS_MAX = 500;
   var BEACON_MAX_BYTES = 60000; // browsers cap a beacon (and keepalive fetch) at about 64 KB
+  // Cross-site handoff: links to our other sites carry these, so one visitor stays one journey.
+  var LINK_PARAMS = { anon: 'pmt_aid', session: 'pmt_sid', time: 'pmt_ts' };
+  var LINK_MAX_AGE_MS = 2 * 60 * 1000; // a copied-and-shared link must not merge strangers into one person
   var KEYS = {
     anon: 'pmt_anonymous_id',
     user: 'pmt_user_id',
@@ -47,7 +50,8 @@
     debug: false,
     onSend: null, // function (payload, transport): for the demo page and tests
     onResponse: null, // function (status, body)
-    onError: null // function (code, detail)
+    onError: null, // function (code, detail)
+    crossDomainLinks: [] // hostnames of our other sites, e.g. ['ab-test-calculator-danish130.streamlit.app']
   };
 
   // ---------------------------------------------------------------- helpers
@@ -211,6 +215,7 @@
     var intervalTimer = null;
     var inflight = {}; // event_ids in this tab's request that hasn't answered yet
     var recentIds = []; // event_ids this tab has already delivered
+    var incomingSession = null; // session id handed over by a link from our other site
 
     function log() {
       if (cfg.debug && win.console) {
@@ -255,13 +260,14 @@
       var newCampaign = !expired && campaign && !sameCampaign(campaign, s.campaign);
       if (expired || newCampaign) {
         s = {
-          id: uuid(win),
+          id: (expired && incomingSession) || uuid(win),
           started_at: now,
           campaign: campaign || {},
           referrer: externalReferrer(doc, win.location)
         };
         log('new session', s.id, newCampaign ? '(new campaign)' : '');
       }
+      incomingSession = null;
       s.last_active = now;
       store.set(KEYS.session, s);
       return s;
@@ -500,6 +506,72 @@
       if (!stalled && loadQueue().length) flush();
     }
 
+    // ---- cross-site handoff
+
+    function linkParams() {
+      var p = {};
+      p[LINK_PARAMS.anon] = anonymousId();
+      var s = store.get(KEYS.session);
+      if (s) p[LINK_PARAMS.session] = s.id;
+      p[LINK_PARAMS.time] = String(Date.now());
+      return p;
+    }
+
+    function decorate(url) {
+      try {
+        var u = new URL(url, win.location.href);
+        var p = linkParams();
+        for (var k in p) u.searchParams.set(k, p[k]);
+        return u.toString();
+      } catch (e) {
+        return url;
+      }
+    }
+
+    function isCrossDomain(a) {
+      var hosts = cfg.crossDomainLinks || [];
+      return !!(a && a.hostname && a.hostname !== win.location.hostname && hosts.indexOf(a.hostname) !== -1);
+    }
+
+    // Decorate at click time, not on page load: the timestamp must be fresh.
+    function onLinkClick(e) {
+      var el = e.target;
+      while (el && el.tagName !== 'A') el = el.parentNode;
+      if (el && el.href && isCrossDomain(el)) el.href = decorate(el.href);
+    }
+
+    // Arriving from our other site: adopt its anonymous_id and session, then strip
+    // the parameters from the address bar so a copied URL doesn't carry them.
+    function readIncomingLink() {
+      var params;
+      try {
+        params = new URLSearchParams(win.location.search);
+      } catch (e) {
+        return;
+      }
+      var aid = params.get(LINK_PARAMS.anon);
+      if (!aid) return;
+      var ts = parseInt(params.get(LINK_PARAMS.time), 10);
+      var fresh = !isNaN(ts) && Math.abs(Date.now() - ts) <= LINK_MAX_AGE_MS;
+      if (fresh && aid.length <= 128) {
+        if (!store.get(KEYS.user)) store.set(KEYS.anon, aid); // a known user keeps their own id
+        var sid = params.get(LINK_PARAMS.session);
+        if (sid && sid.length <= 128) incomingSession = sid;
+        log('adopted ids from incoming link');
+      } else {
+        log('ignored a stale or malformed handoff link');
+      }
+      params.delete(LINK_PARAMS.anon);
+      params.delete(LINK_PARAMS.session);
+      params.delete(LINK_PARAMS.time);
+      try {
+        var q = params.toString();
+        win.history.replaceState(win.history.state, '', win.location.pathname + (q ? '?' + q : '') + win.location.hash);
+      } catch (e) {
+        /* not fatal */
+      }
+    }
+
     // ---- public API
 
     var api = {
@@ -509,7 +581,12 @@
         assign(cfg, options);
         if (!initialized) {
           initialized = true;
+          readIncomingLink();
           win.addEventListener('pagehide', flushBeacon);
+          if (doc) {
+            doc.addEventListener('click', onLinkClick, true);
+            doc.addEventListener('auxclick', onLinkClick, true); // middle-click, new tab
+          }
           if (doc) doc.addEventListener('visibilitychange', onVisibility);
           intervalTimer = setInterval(tick, cfg.flushIntervalMs);
         }
@@ -571,6 +648,9 @@
         return flush();
       },
 
+      // For links built in code: decorate(url) adds the handoff parameters.
+      decorate: function (url) { return decorate(url); },
+
       anonymousId: function () { return anonymousId(); },
       userId: function () { return store.get(KEYS.user) || null; },
       sessionId: function () {
@@ -584,7 +664,11 @@
         clearInterval(intervalTimer);
         clearTimeout(retryTimer);
         win.removeEventListener('pagehide', flushBeacon);
-        if (doc) doc.removeEventListener('visibilitychange', onVisibility);
+        if (doc) {
+          doc.removeEventListener('visibilitychange', onVisibility);
+          doc.removeEventListener('click', onLinkClick, true);
+          doc.removeEventListener('auxclick', onLinkClick, true);
+        }
         initialized = false;
       }
     };

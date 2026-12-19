@@ -72,7 +72,7 @@ describe('event envelope', () => {
       timestamp: '2026-12-19T10:00:00.000Z',
       properties: { channel: 'email', location: 'footer' }
     });
-    expect(evt.context.library).toEqual({ name: 'pm-tracker', version: '0.1.0' });
+    expect(evt.context.library).toEqual({ name: 'pm-tracker', version: '0.2.0' });
     expect(evt.context.session_id).toMatch(UUID_RE);
     expect(evt.context.page.path).toBe('/');
   });
@@ -478,5 +478,71 @@ describe('identify and identity merge', () => {
     expect(t.identify('')).toBeNull();
     expect(onError).toHaveBeenCalledWith('identify_without_user_id', undefined);
     expect(t.queue()).toHaveLength(0);
+  });
+});
+
+describe('cross-site handoff to the calculator', () => {
+  const CALC = 'ab-test-calculator-danish130.streamlit.app';
+
+  function link(href) {
+    const a = document.createElement('a');
+    a.href = href;
+    a.textContent = 'Open the calculator';
+    a.addEventListener('click', (e) => e.preventDefault()); // jsdom: don't navigate
+    document.body.appendChild(a);
+    return a;
+  }
+
+  afterEach(() => { document.body.innerHTML = ''; });
+
+  it('adds anonymous_id, session_id and a timestamp to links to our other sites, at click time', () => {
+    const t = make({ fetch: scriptedFetch({ status: 200 }) }, { crossDomainLinks: [CALC] });
+    t.page({ page_type: 'home' }); // starts the session
+    const a = link(`https://${CALC}/?utm_source=x`);
+    a.click();
+    const u = new URL(a.href);
+    expect(u.searchParams.get('pmt_aid')).toBe(t.anonymousId());
+    expect(u.searchParams.get('pmt_sid')).toBe(t.sessionId());
+    expect(Number(u.searchParams.get('pmt_ts'))).toBe(Date.now());
+    expect(u.searchParams.get('utm_source')).toBe('x'); // existing params kept
+  });
+
+  it('leaves other links alone', () => {
+    make({ fetch: scriptedFetch({ status: 200 }) }, { crossDomainLinks: [CALC] });
+    const a = link('https://github.com/danish13-stack');
+    a.click();
+    expect(a.href).toBe('https://github.com/danish13-stack');
+  });
+
+  it('adopts the ids from a fresh incoming link and strips them from the URL', () => {
+    setUrl(`/?utm_source=linkedin&pmt_aid=anon-from-portfolio&pmt_sid=sess-from-portfolio&pmt_ts=${Date.now() - 5000}`);
+    const t = make({ fetch: scriptedFetch({ status: 200 }) }, { flushAt: 100 });
+    t.page({ page_type: 'calculator' });
+    const [evt] = t.queue();
+    expect(evt.anonymous_id).toBe('anon-from-portfolio');
+    expect(evt.context.session_id).toBe('sess-from-portfolio');
+    expect(window.location.search).toBe('?utm_source=linkedin');
+  });
+
+  it('ignores a stale link (someone shared a URL they copied earlier)', () => {
+    setUrl(`/?pmt_aid=someone-else&pmt_sid=their-session&pmt_ts=${Date.now() - 10 * 60 * 1000}`);
+    const t = make({ fetch: scriptedFetch({ status: 200 }) }, { flushAt: 100 });
+    t.page({ page_type: 'calculator' });
+    expect(t.queue()[0].anonymous_id).not.toBe('someone-else');
+    expect(t.queue()[0].context.session_id).not.toBe('their-session');
+    expect(window.location.search).toBe('');
+  });
+
+  it('a known user keeps their own anonymous_id', () => {
+    localStorage.setItem('pmt_user_id', JSON.stringify('u_1'));
+    localStorage.setItem('pmt_anonymous_id', JSON.stringify('mine'));
+    setUrl(`/?pmt_aid=other&pmt_ts=${Date.now()}`);
+    const t = make({ fetch: scriptedFetch({ status: 200 }) });
+    expect(t.anonymousId()).toBe('mine');
+  });
+
+  it('decorate() works for links built in code', () => {
+    const t = make({ fetch: scriptedFetch({ status: 200 }) });
+    expect(new URL(t.decorate(`https://${CALC}/`)).searchParams.get('pmt_aid')).toBe(t.anonymousId());
   });
 });

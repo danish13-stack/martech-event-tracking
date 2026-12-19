@@ -1,6 +1,6 @@
 {
   "name": "pm-tracker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A tiny event tracking SDK (Week 3, Martech build series). No runtime dependencies.",
   "main": "tracker.js",
