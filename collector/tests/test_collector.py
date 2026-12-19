@@ -435,3 +435,38 @@ def test_works_mounted_under_a_prefix_in_a_wsgi_app(settings):
     assert res.status_code == 200
     assert res.json["accepted"] == 1
     assert res.headers["Access-Control-Allow-Origin"] == ORIGIN
+
+
+# ------------------------------------------------------------------ tracked redirects
+
+def test_tracked_redirect_records_then_redirects(client, db_path):
+    res = client.get("/v1/r/ab_calculator_github?pmt_aid=anon-9&pmt_sid=sess-9", follow_redirects=False,
+                     headers={"User-Agent": "Mozilla/5.0"})
+    assert res.status_code == 302
+    assert res.headers["location"] == "https://github.com/danish13-stack/ab-test-calculator"
+    [row] = rows(db_path, "SELECT event, anonymous_id, session_id, properties FROM events")
+    assert (row["event"], row["anonymous_id"], row["session_id"]) == ("Notebook Clicked", "anon-9", "sess-9")
+    assert json.loads(row["properties"])["location"] == "calculator"
+
+
+def test_tracked_redirect_only_goes_to_allowlisted_places(client):
+    assert client.get("/v1/r/evil?to=https://phish.example", follow_redirects=False).status_code == 404
+
+
+def test_tracked_redirect_ignores_bots_and_head(client, db_path):
+    client.get("/v1/r/ab_calculator_github", follow_redirects=False, headers={"User-Agent": "LinkedInBot/1.0"})
+    client.head("/v1/r/ab_calculator_github", follow_redirects=False)
+    assert rows(db_path, "SELECT * FROM events") == []
+
+
+def test_a_link_that_breaks_the_plan_stops_startup(settings, tmp_path):
+    bad = tmp_path / "links.yaml"
+    bad.write_text("x:\n  url: http://example.com\n  event: Notebook Clicked\n"
+                   "y:\n  url: https://example.com\n  event: Notebook Clicked\n  properties: {project_id: nope}\n",
+                   encoding="utf-8")
+    settings.links_path = bad
+    with pytest.raises(PlanError) as err:
+        create_app(settings)
+    text = "\n".join(err.value.problems)
+    assert "url must start with https://" in text
+    assert "destination is required" in text and "project_id" in text

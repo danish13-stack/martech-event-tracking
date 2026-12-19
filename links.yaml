@@ -1,0 +1,9 @@
+# Tracked redirects: GET /api/v1/r/<key> records the event, then sends the visitor on.
+# For places that can't run tracking code when a link is clicked (a Streamlit markdown link).
+# Only these destinations are allowed: an open redirect would let anyone use our domain
+# to bounce people to a phishing page. Each entry is checked against the tracking plan
+# when the collector starts.
+ab_calculator_github:
+  url: https://github.com/danish13-stack/ab-test-calculator
+  event: Notebook Clicked
+  properties: {project_id: ab_calculator, destination: github, location: calculator}

@@ -12,18 +12,21 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import tempfile
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
+import yaml
 from starlette.concurrency import run_in_threadpool
 
 from . import db
-from .plan import TrackingPlan, load_plan
+from .plan import PlanError, TrackingPlan, load_plan
 from .validate import parse_ts, validate_event
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -43,6 +46,7 @@ class Settings:
     max_batch_events: int = field(default_factory=lambda: int(os.environ.get("MAX_BATCH_EVENTS", 100)))
     allow_unknown_properties: bool = field(
         default_factory=lambda: os.environ.get("ALLOW_UNKNOWN_PROPERTIES", "false").lower() == "true")
+    links_path: Path = field(default_factory=lambda: Path(os.environ.get("LINKS_FILE", ROOT / "links.yaml")))
     # Lets the dashboard download a copy of the database. Unset = the export endpoint doesn't exist.
     export_token: str | None = field(default_factory=lambda: os.environ.get("EXPORT_TOKEN") or None)
 
@@ -137,6 +141,28 @@ def ingest(settings: Settings, plan: TrackingPlan, events: list, sent_at, receiv
     return {**counts, "results": results}
 
 
+BOT_RE = re.compile(r"bot|crawler|spider|preview|facebookexternalhit|slack|whatsapp|curl|python-requests", re.I)
+
+
+def load_links(path: Path, plan: TrackingPlan) -> dict:
+    """Tracked-redirect allowlist. Each entry must produce an event the plan accepts."""
+    if not path.exists():
+        return {}
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    problems = []
+    for key, link in raw.items():
+        url = link.get("url", "") if isinstance(link, dict) else ""
+        if not url.startswith("https://"):
+            problems.append(f"link {key!r}: url must start with https://")
+            continue
+        sample = {"event_id": "check", "type": "track", "event": link.get("event"), "anonymous_id": "check",
+                  "timestamp": "2026-01-01T00:00:00.000Z", "properties": link.get("properties") or {}}
+        problems += [f"link {key!r}: {p.message}" for p in validate_event(sample, plan)]
+    if problems:
+        raise PlanError(problems)
+    return raw
+
+
 def _error(status: int, message: str) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status)
 
@@ -145,6 +171,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     plan = load_plan(settings.plan_path)  # raises PlanError: a broken plan stops startup
     db.init(settings.db_path)
+    links = load_links(settings.links_path, plan)  # raises PlanError on a bad entry
 
     app = FastAPI(title="pm-tracker collector", version="0.1.0")
     app.state.settings = settings
@@ -157,6 +184,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,  # we never use cookies
         max_age=86400,
     )
+
+    @app.api_route("/v1/r/{key}", methods=["GET", "HEAD"])
+    async def tracked_redirect(key: str, request: Request):
+        """Record a click server-side, then redirect. Only to destinations in links.yaml."""
+        link = links.get(key)
+        if link is None:
+            return _error(404, "unknown link")
+        ua = request.headers.get("user-agent", "")
+        if request.method == "GET" and not BOT_RE.search(ua):  # link previews aren't clicks
+            q = request.query_params
+            aid, sid = q.get("pmt_aid", ""), q.get("pmt_sid", "")
+            now = datetime.now(timezone.utc)
+            evt = {
+                "event_id": str(uuid.uuid4()), "type": "track", "event": link["event"],
+                "anonymous_id": aid if 0 < len(aid) <= 128 else f"unknown-{uuid.uuid4()}",
+                "user_id": None, "timestamp": db.fmt_ts(now),
+                "context": {"session_id": sid if 0 < len(sid) <= 128 else None,
+                            "page": {"url": str(request.headers.get("referer") or ""), "path": None},
+                            "library": {"name": "pm-tracker-redirect", "version": "0.2.0"}},
+                "properties": dict(link.get("properties") or {}),
+            }
+            try:
+                await run_in_threadpool(ingest, settings, plan, [evt], None, now)
+            except Exception:  # the visitor gets where they were going regardless
+                pass
+        return RedirectResponse(link["url"], status_code=302, headers={"Cache-Control": "no-store"})
 
     @app.get("/v1/export.db")
     def export(request: Request):
