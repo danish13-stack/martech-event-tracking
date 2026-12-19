@@ -3,7 +3,7 @@
 Week 3 of my Martech build series: a mini Segment/Mixpanel, built to understand
 why event data is messy and what a tracking plan actually prevents.
 
-**Status:** in progress. Tracking plan v1 and SDK done; collector next.
+**Status:** in progress. Tracking plan v1, SDK and collector done; dashboard next.
 
 ## Pieces
 
@@ -30,13 +30,40 @@ No third-party analytics libraries. The point is to build it.
 </script>
 ```
 
+## Running the collector
+
+```bash
+python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt   # macOS/Linux: .venv/bin/pip
+uvicorn collector.app:create_app --factory --port 8000
+```
+
+| Env var | Default | What it does |
+|---|---|---|
+| `TRACKING_PLAN` | `tracking_plan.yaml` | The plan to validate against |
+| `EVENTS_DB` | `events.db` | SQLite file |
+| `ALLOWED_ORIGINS` | `*` | Comma-separated sites allowed to send events. Set this in production |
+| `MAX_BODY_BYTES` | `524288` | Larger requests get a 413 |
+| `MAX_BATCH_EVENTS` | `100` | More events per request get a 413 |
+| `ALLOW_UNKNOWN_PROPERTIES` | `false` | Reject properties that aren't in the plan |
+
+`POST /v1/batch` answers with what happened to each event:
+
+```json
+{"accepted": 1, "rejected": 1, "duplicates": 0, "results": [
+  {"event_id": "…", "status": "accepted"},
+  {"event_id": "…", "status": "rejected", "reason_code": "unknown_event",
+   "reason": "\"notebook_clicked\" is not in the tracking plan (did you mean \"Notebook Clicked\"?)"}]}
+```
+
 ## Running the tests
 
 ```bash
-cd sdk && npm install && npm test
+cd sdk && npm install && npm test        # SDK: 35 tests
+.venv/Scripts/python -m pytest collector  # collector: 48 tests
 ```
 
 ## Demo
 
-Serve the repo (`python -m http.server 8765`) and open `http://localhost:8765/demo/`.
-It fires valid and deliberately bad events and shows each batch as it goes out.
+Start the collector, serve the repo (`python -m http.server 8765`) and open
+`http://localhost:8765/demo/`. It fires valid and deliberately bad events and shows
+each batch and the collector's answer.
