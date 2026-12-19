@@ -84,16 +84,26 @@ def numbered(fig, i, x, y, col=BLUE_DK):
     fig.text(x, y, str(i), fontsize=22, fontweight="bold", color="white", ha="center", va="center", zorder=3)
 
 
+def example(fig, text, y, h=0.105, on_dark=False):
+    """An everyday comparison, so the idea lands without any tracking jargon."""
+    accent = ORANGE if on_dark else BLUE_DK
+    rect(fig, 0.08, y, 0.84, h, NAVY2 if on_dark else TINT_BLUE, r=0.018)
+    rect(fig, 0.08, y, 0.014, h, accent, r=0.006)
+    fig.text(0.12, y + h - 0.022, "IN REAL LIFE", fontsize=11, fontweight="bold", color=accent, va="center")
+    fig.text(0.12, y + h - 0.038, text, fontsize=14.5, color="white" if on_dark else INK, va="top",
+             linespacing=1.3)
+
+
 # ---------------------------------------------------------------- slides
 def cover(fig):
     """The hook: the wrong assumption, the surprise, and a picture of the missing event."""
     dark(fig)
-    pill(fig, "\"Add the tracking script. Done.\"", 0.08, 0.90, ORANGE)
+    pill(fig, "\"Paste the tracking snippet. Done.\"", 0.08, 0.90, ORANGE)
     fig.text(0.08, 0.845, "Then my most\nimportant click\nvanished.", fontsize=54, fontweight="bold",
              color="white", va="top", linespacing=1.02)
     # three events of one visit: the middle one never arrived
     w, gap, y, h = 0.26, 0.03, 0.315, 0.19
-    tiles = [("Page\nviewed", True), ("Card\nclicked", False), ("Calculator\nopened", True)]
+    tiles = [("Visited\nmy site", True), ("Clicked\na project", False), ("Opened the\ncalculator", True)]
     for i, (label, arrived) in enumerate(tiles):
         x = 0.08 + i * (w + gap)
         if arrived:
@@ -112,10 +122,11 @@ def cover(fig):
 def problem(fig):
     pill(fig, "The problem", 0.08, 0.90, BLUE_DK)
     title(fig, "One action.\nThree names.", size=40)
-    body(fig, "Someone signs up. Three teams log it their own way:", 0.69, size=15.5)
+    body(fig, "You sign up on a food delivery app. The app, website\nand email teams each log it their own way:",
+         0.695, size=15.5)
     names = ["\"Sign Up\"", "\"signup_complete\"", "\"user_registered\""]
     for i, name in enumerate(names):
-        y = 0.565 - i * 0.09
+        y = 0.535 - i * 0.09
         rect(fig, 0.08, y, 0.52, 0.068, TINT_ORANGE, r=0.014)
         fig.text(0.34, y + 0.034, name, fontsize=17, fontweight="bold", color=ORANGE, ha="center", va="center")
         arrow(fig, 0.62, y + 0.034, 0.7, y + 0.034)
@@ -123,18 +134,16 @@ def problem(fig):
     rect(fig, 0.08, 0.215, 0.84, 0.085, TINT_BLUE, r=0.016)
     fig.text(0.5, 0.2575, "3 rows in the dashboard.  1 real sign-up.", fontsize=18, fontweight="bold",
              color=BLUE_DK, ha="center", va="center")
-    rect(fig, 0.08, 0.095, 0.84, 0.09, NAVY, r=0.018)
-    fig.text(0.5, 0.14, "Bad tracking = bad decisions,\nhowever good the model.", fontsize=16.5,
-             fontweight="bold", color="white", ha="center", va="center", linespacing=1.3)
+    example(fig, "Three cashiers each write up the same bill.\nThe owner thinks sales tripled.", 0.085)
 
 
 def built(fig):
     pill(fig, "What I built", 0.08, 0.90, BLUE_DK)
     title(fig, "A mini Segment,\nfrom scratch")
-    steps = [("Tracking plan", "8 events, named one way. The source of truth."),
-             ("Tracking script", "On my site. Batches events, retries, never drops one."),
-             ("Server", "Checks every event against the plan."),
-             ("Dashboard", "Funnel, traffic by post, and every rejection.")]
+    steps = [("Tracking plan", "The guest list: only these 8 events get in."),
+             ("Tracking script", "Like the Mixpanel snippet: notes every click."),
+             ("Server", "The bouncer: checks each event against the list."),
+             ("Dashboard", "Like a Mixpanel report: who came, from where.")]
     ys = [0.665, 0.555, 0.445, 0.275]  # extra room after step 3 for the server's two exits
     for i, ((head, sub), y) in enumerate(zip(steps, ys)):
         numbered(fig, i + 1, 0.115, y - 0.028)
@@ -148,7 +157,7 @@ def built(fig):
     fig.text(0.73, 0.343, "✕ rejected → with a reason", fontsize=13.5, fontweight="bold", color=ORANGE,
              ha="center", va="center")
     rect(fig, 0.08, 0.1, 0.84, 0.085, TINT_BLUE, r=0.018)
-    fig.text(0.5, 0.1425, "No third-party analytics. No IPs stored.", fontsize=17, fontweight="bold",
+    fig.text(0.5, 0.1425, "No Google Analytics, no Mixpanel. Built it myself.", fontsize=17, fontweight="bold",
              color=BLUE_DK, ha="center", va="center")
 
 
@@ -171,9 +180,8 @@ def plan(fig):
         badge(fig, 0.105, y, False, r=0.02)
         fig.text(0.145, y, head, fontsize=16, fontweight="bold", va="center")
         fig.text(0.92, y, why, fontsize=13, color=INK3, va="center", ha="right")
-    rect(fig, 0.08, 0.095, 0.84, 0.08, NAVY, r=0.018)
-    fig.text(0.5, 0.135, "Every event you track is a promise to keep it clean.", fontsize=15,
-             fontweight="bold", color="white", ha="center", va="center")
+    example(fig, "A restaurant menu. If a dish isn't on it, the kitchen\ndoesn't cook it, however often people ask.",
+            0.085)
 
 
 def reject(fig):
@@ -193,8 +201,7 @@ def reject(fig):
         rect(fig, 0.08, y - 0.04, 0.014, 0.085, ORANGE, r=0.006)
         fig.text(0.12, y + 0.016, what, fontsize=16.5, fontweight="bold", va="center")
         fig.text(0.12, y - 0.018, why, fontsize=14, color=ORANGE, va="center", fontweight="bold")
-    body(fig, "Each one is stored with its reason, so someone can fix the\nsource. Nothing disappears quietly.",
-         0.165, size=14.5)
+    example(fig, "A sign-up form that says \"Enter a valid phone number\"\ninstead of quietly saving junk.", 0.085)
 
 
 def lesson_click(fig):
@@ -206,15 +213,15 @@ def lesson_click(fig):
          color=MIST)
     lanes = [("Sent as the page closes", "lost", False), ("Sent the moment they click", "3 of 3 arrived", True)]
     for i, (how, result, ok) in enumerate(lanes):
-        y = 0.49 - i * 0.14
+        y = 0.52 - i * 0.14
         rect(fig, 0.08, y - 0.05, 0.84, 0.11, NAVY2, r=0.02)
         rect(fig, 0.08, y - 0.05, 0.022, 0.11, GREEN if ok else ORANGE, r=0.008)
         fig.text(0.13, y + 0.018, how, fontsize=17, fontweight="bold", color="white", va="center")
         fig.text(0.13, y - 0.022, result, fontsize=15, fontweight="bold", va="center",
                  color="#7fd39a" if ok else ORANGE)
         badge(fig, 0.86, y + 0.005, ok, r=0.026)
-    body(fig, "The clicks that end a visit are exactly the ones\na funnel needs most.", 0.27, size=15.5,
-         color="white")
+    example(fig, "A \"Buy on Amazon\" button on a review site. The visitor\nleaves before the click is saved.",
+            0.2, on_dark=True)
     rect(fig, 0.08, 0.1, 0.84, 0.075, NAVY2, r=0.016)
     fig.text(0.11, 0.1375, "Fix: send it on click, not on page exit.", fontsize=15.5,
              fontweight="bold", color="white", va="center")
@@ -224,7 +231,8 @@ def lesson_button(fig):
     big_index(fig, "02", TINT_BLUE)
     pill(fig, "Lesson 2", 0.08, 0.90, BLUE_DK)
     title(fig, "My calculator has no\n\"Calculate\" button")
-    body(fig, "It updates as you type, and opens with an\nexample already filled in.", 0.675, size=16)
+    body(fig, "Like a bank's EMI calculator: it opens with a sample\nloan already filled in. Opening it isn't using it.",
+         0.675, size=16)
     rows = [("Naive tracking", "Every visitor \"calculates\"\non page load, before touching it", False),
             ("My rule", "Count it only when the visitor\nchanges an input", True)]
     for i, (head, sub, ok) in enumerate(rows):
@@ -244,7 +252,7 @@ def lesson_identity(fig):
     big_index(fig, "03", NAVY2)
     pill(fig, "Lesson 3", 0.08, 0.90, ORANGE)
     title(fig, "One person,\nthree websites", color="white")
-    sites = [("Portfolio", "script"), ("Calculator", "Python"), ("GitHub", "redirect")]
+    sites = [("Portfolio", "my website"), ("Calculator", "separate app"), ("GitHub", "the code")]
     w, gap, y, h = 0.24, 0.06, 0.53, 0.12
     for i, (site, how) in enumerate(sites):
         x = 0.08 + i * (w + gap)
@@ -259,18 +267,19 @@ def lesson_identity(fig):
     rect(fig, 0.08, 0.225, 0.84, 0.17, NAVY2, r=0.02)
     rect(fig, 0.08, 0.225, 0.022, 0.17, ORANGE, r=0.008)
     fig.text(0.13, 0.35, "The trap", fontsize=15, fontweight="bold", color=ORANGE, va="center")
-    fig.text(0.13, 0.285, "The visitor ID rides along in the link. If someone\ncopies and shares it, "
-             "everyone who opens it\nbecomes the same \"person\".", fontsize=14.5, color="white",
+    fig.text(0.13, 0.285, "The visitor ID rides along in the link, like a\nmovie ticket's QR code. Forward it, and everyone\n"
+             "who opens it becomes the same \"person\".", fontsize=14.5, color="white",
              va="center", linespacing=1.35)
     rect(fig, 0.08, 0.1, 0.84, 0.075, NAVY2, r=0.016)
-    fig.text(0.11, 0.1375, "Fix: IDs in links expire after 2 minutes.", fontsize=15.5,
+    fig.text(0.11, 0.1375, "Fix: the link ID expires in 2 minutes, like an OTP.", fontsize=15.5,
              fontweight="bold", color="white", va="center")
 
 
 def plot_twist(fig):
     pill(fig, "Plot twist", 0.08, 0.90, ORANGE)
     title(fig, "My calculator\nfalls asleep")
-    body(fig, "Free hosting naps when nobody visits. New visitors meet\nthis first:", 0.675, size=15.5)
+    body(fig, "Free hosting naps when nobody visits. Like a shop with its\nshutter down, new visitors meet this first:",
+         0.675, size=15.5)
     steps = [("Page Viewed", "tracked", True), ("\"Zzzz… wake it up?\"", "invisible to tracking", False),
              ("Calculator Opened", "tracked", True)]
     for i, (name, note, seen) in enumerate(steps):
@@ -292,9 +301,9 @@ def plot_twist(fig):
 def cta(fig):
     dark(fig)
     pill(fig, "The PM calls", 0.08, 0.90, ORANGE)
-    calls = [("Choose what NOT to track", "Fewer events, kept clean"),
-             ("Reject bad data at the door", "With a reason, never silently"),
-             ("Send clicks on click", "Not when the page closes")]
+    calls = [("Choose what NOT to track", "A short menu, cooked well"),
+             ("Reject bad data at the door", "Like \"Enter a valid phone number\""),
+             ("Send clicks on click", "Not as the door shuts behind them")]
     for i, (head, sub) in enumerate(calls):
         y = 0.80 - i * 0.115
         numbered(fig, i + 1, 0.115, y - 0.028, col=ORANGE)
