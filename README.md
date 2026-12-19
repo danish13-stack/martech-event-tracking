@@ -3,7 +3,7 @@
 Week 3 of my Martech build series: a mini Segment/Mixpanel, built to understand
 why event data is messy and what a tracking plan actually prevents.
 
-**Status:** in progress. Tracking plan v1, SDK and collector done; dashboard next.
+**Status:** in progress. Tracking plan v1, SDK, collector and dashboard done; deploy next.
 
 ## Pieces
 
@@ -55,11 +55,30 @@ uvicorn collector.app:create_app --factory --port 8000
    "reason": "\"notebook_clicked\" is not in the tracking plan (did you mean \"Notebook Clicked\"?)"}]}
 ```
 
+## Dashboard
+
+```bash
+streamlit run dashboard/app.py                     # reads events.db
+```
+
+Event volume over time, the funnel (Page Viewed -> Calculator Opened -> Notebook Clicked,
+counted per person, in order), traffic by post (`utm_content`), and data quality: what was
+rejected and why, duplicates caught, clock skew, identities linked.
+
+No real data yet? Generate clearly labelled sample data into a separate file:
+
+```bash
+python -m dashboard.seed_sample_data --fresh       # writes sample_events.db
+EVENTS_DB=sample_events.db streamlit run dashboard/app.py
+```
+
+The dashboard shows a "sample data" warning whenever it sees those events.
+
 ## Running the tests
 
 ```bash
 cd sdk && npm install && npm test        # SDK: 35 tests
-.venv/Scripts/python -m pytest collector  # collector: 48 tests
+.venv/Scripts/python -m pytest              # collector 48 + dashboard 12 tests
 ```
 
 ## Demo
