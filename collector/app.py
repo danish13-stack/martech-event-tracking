@@ -9,15 +9,17 @@ Settings come from environment variables (see Settings below).
 """
 from __future__ import annotations
 
+import hmac
 import json
 import os
+import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.concurrency import run_in_threadpool
 
 from . import db
@@ -41,6 +43,8 @@ class Settings:
     max_batch_events: int = field(default_factory=lambda: int(os.environ.get("MAX_BATCH_EVENTS", 100)))
     allow_unknown_properties: bool = field(
         default_factory=lambda: os.environ.get("ALLOW_UNKNOWN_PROPERTIES", "false").lower() == "true")
+    # Lets the dashboard download a copy of the database. Unset = the export endpoint doesn't exist.
+    export_token: str | None = field(default_factory=lambda: os.environ.get("EXPORT_TOKEN") or None)
 
 
 def correct_clock(client_ts: datetime, sent_at: datetime | None, received_at: datetime):
@@ -153,6 +157,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,  # we never use cookies
         max_age=86400,
     )
+
+    @app.get("/v1/export.db")
+    def export(request: Request):
+        """A consistent copy of the database, for the dashboard. Needs: Authorization: Bearer <EXPORT_TOKEN>."""
+        token = settings.export_token
+        given = request.headers.get("authorization", "")
+        if not token:
+            return _error(404, "Not Found")
+        if not hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
+            return _error(401, "missing or wrong export token")
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "export.db"
+            db.snapshot(settings.db_path, out)
+            data = out.read_bytes()
+        return Response(data, media_type="application/vnd.sqlite3",
+                        headers={"Cache-Control": "no-store",
+                                 "Content-Disposition": 'attachment; filename="events.db"'})
 
     @app.get("/health")
     def health():

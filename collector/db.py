@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -22,7 +23,12 @@ def connect(path: str | Path) -> sqlite3.Connection:
 def init(path: str | Path) -> None:
     conn = connect(path)
     try:
-        conn.execute("PRAGMA journal_mode=WAL")  # the dashboard can read while we write
+        # WAL lets the dashboard read while we write. Network filesystems (PythonAnywhere)
+        # can't do WAL's shared memory, so it can be switched off: SQLITE_JOURNAL_MODE=DELETE.
+        mode = os.environ.get("SQLITE_JOURNAL_MODE", "WAL").upper()
+        if mode not in {"WAL", "DELETE", "TRUNCATE", "PERSIST"}:
+            raise ValueError(f"SQLITE_JOURNAL_MODE must be WAL, DELETE, TRUNCATE or PERSIST, not {mode!r}")
+        conn.execute(f"PRAGMA journal_mode={mode}")
         conn.executescript(SCHEMA)
         conn.commit()
     finally:
@@ -65,3 +71,15 @@ def insert_rejected(conn: sqlite3.Connection, *, received_at: str, raw, reason_c
             plan_version,
         ),
     )
+
+
+def snapshot(path: str | Path, dest: str | Path) -> None:
+    """Copy the database to dest as one consistent file, even while events are being written."""
+    src = connect(path)
+    out = sqlite3.connect(str(dest))
+    try:
+        src.backup(out)
+        out.execute("PRAGMA journal_mode=DELETE")  # a single self-contained file
+    finally:
+        out.close()
+        src.close()

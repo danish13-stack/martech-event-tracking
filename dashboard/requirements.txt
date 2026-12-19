@@ -1,0 +1,4 @@
+streamlit>=1.46
+pandas>=2.2
+altair>=5.4
+pyyaml>=6.0

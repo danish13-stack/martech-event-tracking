@@ -386,3 +386,52 @@ def test_broken_plan_stops_startup(tmp_path):
     assert "'Method': name must be snake_case" in text
     assert "type must be one of" in text
     assert "enum needs a non-empty list" in text
+
+
+# ------------------------------------------------------------------ export (for the dashboard)
+
+def test_export_is_off_without_a_token(client):
+    assert client.get("/v1/export.db").status_code == 404
+
+
+def test_export_needs_the_right_token(settings):
+    settings.export_token = "s3cret-token"
+    c = TestClient(create_app(settings))
+    assert c.get("/v1/export.db").status_code == 401
+    assert c.get("/v1/export.db", headers={"Authorization": "Bearer nope"}).status_code == 401
+
+
+def test_export_returns_a_working_copy_of_the_database(settings, tmp_path):
+    settings.export_token = "s3cret-token"
+    c = TestClient(create_app(settings))
+    send(c, make_event(), make_event("Sign Up", {}))
+    res = c.get("/v1/export.db", headers={"Authorization": "Bearer s3cret-token"})
+    assert res.status_code == 200
+    assert res.headers["cache-control"] == "no-store"
+    copy = tmp_path / "copy.db"
+    copy.write_bytes(res.content)
+    assert len(rows(copy, "SELECT * FROM events")) == 1
+    assert len(rows(copy, "SELECT * FROM rejected_events")) == 1
+
+
+# ------------------------------------------------------------------ mounted inside another WSGI app
+
+def test_works_mounted_under_a_prefix_in_a_wsgi_app(settings):
+    """How it runs on PythonAnywhere: inside the UTM builder's Flask app, under /api."""
+    from a2wsgi import ASGIMiddleware
+    from werkzeug.middleware.dispatcher import DispatcherMiddleware
+    from werkzeug.test import Client
+
+    def host_app(environ, start_response):  # stands in for the UTM builder
+        start_response("200 OK", [("Content-Type", "text/plain")])
+        return [b"utm builder"]
+
+    app = DispatcherMiddleware(host_app, {"/api": ASGIMiddleware(create_app(settings))})
+    c = Client(app)
+    assert c.get("/").get_data() == b"utm builder"  # the host app is untouched
+    assert c.get("/api/health").json["status"] == "ok"
+    body = json.dumps({"batch": [make_event()], "sent_at": iso(datetime.now(timezone.utc))})
+    res = c.post("/api/v1/batch", data=body, headers={"Content-Type": "text/plain", "Origin": ORIGIN})
+    assert res.status_code == 200
+    assert res.json["accepted"] == 1
+    assert res.headers["Access-Control-Allow-Origin"] == ORIGIN
