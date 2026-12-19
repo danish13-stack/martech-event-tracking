@@ -85,6 +85,12 @@ def pct(x, digits=0):
     return "–" if x is None or pd.isna(x) else f"{x:.{digits}%}"
 
 
+def show(chart: alt.Chart, height: int) -> None:
+    """Streamlit sizes the chart element from its own height argument, not from the
+    chart spec: without it, a chart with only a few bars gets squashed flat."""
+    st.altair_chart(base(chart.properties(height=height)), height=height + 60, width="stretch")
+
+
 def base(chart: alt.Chart) -> alt.Chart:
     return chart.configure_axis(grid=True, gridColor=THEME["grid"], domain=False, tickColor=THEME["grid"],
                                 labelColor=THEME["text"], titleColor=THEME["text"],
@@ -172,24 +178,29 @@ if vol.empty:
     st.caption("No events in this range.")
 else:
     bucket_title = "Hour (UTC)" if freq == "h" else "Day (UTC)"
+    # The browser would show times in the viewer's own time zone; everything here is UTC,
+    # so the time units, the scale and the tooltip text are all pinned to UTC.
+    vol = vol.assign(when=vol["bucket"].dt.strftime("%d %b %H:00 UTC" if freq == "h" else "%d %b %Y"))
     # 2px surface-coloured stroke = the gap between stacked segments
     chart = alt.Chart(vol).mark_bar(stroke=THEME["surface"], strokeWidth=2).encode(
-        x=alt.X("bucket:T", title=bucket_title, timeUnit="yearmonthdatehours" if freq == "h" else "yearmonthdate",
+        x=alt.X("bucket:T", title=bucket_title,
+                timeUnit="utcyearmonthdatehours" if freq == "h" else "utcyearmonthdate",
+                scale=alt.Scale(type="utc"),
                 axis=alt.Axis(tickCount="hour" if freq == "h" else "day",
                               format="%d %b %H:%M" if freq == "h" else "%d %b", labelOverlap=True)),
         y=alt.Y("sum(count):Q", title="Events"),
         color=alt.Color("event:N", scale=colour_scale, title=None, sort=plan_events),
         order=alt.Order("event_order:Q"),
-        tooltip=[alt.Tooltip("bucket:T", title=bucket_title, format="%d %b %H:%M" if freq == "h" else "%d %b %Y"),
-                 alt.Tooltip("event:N", title="Event"), alt.Tooltip("sum(count):Q", title="Events")],
+        tooltip=[alt.Tooltip("when:N", title=bucket_title), alt.Tooltip("event:N", title="Event"),
+                 alt.Tooltip("sum(count):Q", title="Events")],
     ).transform_calculate(
         event_order=f"indexof({plan_events!r}, datum.event)"
-    ).properties(height=300)
-    st.altair_chart(base(chart), use_container_width=True)
+    )
+    show(chart, 300)
     with st.expander("Table view"):
         st.dataframe(vol.pivot_table(index="bucket", columns="event", values="count", fill_value=0)
                      .reindex(columns=[e for e in plan_events if e in set(vol["event"])]),
-                     use_container_width=True)
+                     width="stretch")
 
 # ------------------------------------------------------------------ funnel + traffic
 
@@ -208,7 +219,7 @@ bars = alt.Chart(f).mark_bar(color=PRIMARY, cornerRadiusEnd=4, height=28).encode
              alt.Tooltip("pct_of_previous:Q", title="% of previous step", format=".0%")],
 )
 text = bars.mark_text(align="left", dx=6, fontSize=13, color=THEME["text"]).encode(text="label:N")
-st.altair_chart(base((bars + text).properties(height=170)), use_container_width=True)
+show(bars + text, 170)
 worst = f.iloc[1:].sort_values("pct_of_previous").iloc[0] if len(f) > 1 else None
 if worst is not None and f["people"].iloc[0] and worst["pct_of_previous"] < 1:
     st.caption(f"Biggest drop: into **{worst['step']}**, where {pct(worst['pct_of_previous'])} of the "
@@ -231,12 +242,12 @@ else:
                  alt.Tooltip("notebook_sessions:Q", title="Clicked a notebook"),
                  alt.Tooltip("notebook_rate:Q", title="Notebook rate", format=".0%")],
     )
-    st.altair_chart(base(chart.properties(height=max(90, 36 * len(top)))), use_container_width=True)
+    show(chart, max(90, 40 * len(top)))
     st.dataframe(
         t.assign(notebook_rate=t["notebook_rate"] * 100).rename(columns={"source": "Source", "sessions": "Sessions", "people": "People",
                           "calculator_sessions": "Calculator", "notebook_sessions": "Notebook",
                           "notebook_rate": "Notebook rate"}),
-        hide_index=True, use_container_width=True,
+        hide_index=True, width="stretch",
         column_config={"Notebook rate": st.column_config.NumberColumn(format="%.0f%%")},
     )
 
@@ -261,7 +272,7 @@ else:
                 "name, most common first.")
     st.dataframe(
         reasons.rename(columns={"reason_code": "Reason", "event": "Event", "count": "Count", "example": "Example"}),
-        hide_index=True, use_container_width=True,
+        hide_index=True, width="stretch",
     )
 if not rejected.empty and not PUBLIC:  # raw payloads carry visitor ids and user agents
     with st.expander(f"Latest rejected and duplicate events ({len(rejected):,})"):
@@ -271,5 +282,5 @@ if not rejected.empty and not PUBLIC:  # raw payloads carry visitor ids and user
             .rename(columns={"received_at": "Received (UTC)", "event": "Event", "reason_code": "Reason code",
                              "reason": "Reason", "event_id": "Event ID", "library_version": "SDK",
                              "payload": "Payload as received"}),
-            hide_index=True, use_container_width=True,
+            hide_index=True, width="stretch",
         )
