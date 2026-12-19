@@ -1,0 +1,71 @@
+# Tracking plan: the source of truth for every event.
+# The SDK sends these, the collector validates against this file, and anything
+# that does not match lands in rejected_events with a reason. Change the plan first.
+#
+# Decided: Newsletter Subscribed stays (the only identify() trigger);
+# entry_point stays an explicit property on Calculator Opened.
+
+version: 1
+conventions:
+  event_names: "Object Action, Title Case, past tense"
+  property_names: snake_case
+  types: [string, integer, number, boolean, enum]
+
+events:
+  Page Viewed:
+    description: Any page load on the portfolio or calculator. Fired by page().
+    properties:
+      path:      { type: string, required: true }
+      title:     { type: string, required: true }
+      page_type: { type: enum, values: [home, project, calculator, other], required: true }
+
+  Project Card Clicked:
+    description: Visitor clicks a project card on the portfolio. Shows which projects get attention.
+    properties:
+      project_id: { type: enum, values: [waze_churn, kkbox_churn, ab_calculator, rfm_segmentation, utm_builder, event_sdk], required: true }
+      week:       { type: integer, required: false }   # absent for pre-series posts
+      position:   { type: integer, required: true }    # card slot, so position bias stays visible
+
+  Calculator Opened:
+    description: The A/B calculator finished loading. Funnel step 2.
+    properties:
+      entry_point: { type: enum, values: [portfolio_card, linkedin_post, direct, other], required: true }
+
+  Sample Size Calculated:
+    description: Visitor ran the sample-size calculation (on submit, not on every slider move).
+    properties:
+      baseline_rate:       { type: number, required: true }   # 0 to 1
+      mde:                 { type: number, required: true }
+      mde_type:            { type: enum, values: [relative, absolute], required: true }
+      alpha:               { type: number, required: true }
+      power:               { type: number, required: true }
+      sample_size_per_arm: { type: integer, required: true }
+      used_example:        { type: boolean, required: true }  # Waze preset loaded?
+
+  Test Result Analyzed:
+    description: Visitor ran the z-test / SRM check on results.
+    properties:
+      verdict:      { type: enum, values: [significant_win, significant_loss, inconclusive, srm_failed], required: true }
+      srm_detected: { type: boolean, required: true }
+      p_value:      { type: number, required: true }
+      total_n:      { type: integer, required: true }
+      used_example: { type: boolean, required: true }
+
+  Notebook Clicked:
+    description: Visitor opens a project's notebook or code. Funnel goal.
+    properties:
+      project_id:  { type: enum, values: [waze_churn, kkbox_churn, ab_calculator, rfm_segmentation, utm_builder, event_sdk], required: true }
+      destination: { type: enum, values: [github, colab, nbviewer], required: true }
+      location:    { type: enum, values: [portfolio, calculator, readme], required: true }
+
+  Contact Clicked:
+    description: Visitor clicks email, LinkedIn or GitHub. The real conversion for a portfolio.
+    properties:
+      channel:  { type: enum, values: [email, linkedin, github], required: true }
+      location: { type: string, required: true }
+
+  Newsletter Subscribed:
+    description: Visitor signs up for series updates. The only moment identify() fires.
+    properties:
+      source: { type: enum, values: [portfolio, calculator], required: true }
+      # No email in properties. user_id = hashed email, sent via identify().
